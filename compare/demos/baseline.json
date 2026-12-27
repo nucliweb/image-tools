@@ -3,8 +3,8 @@
   "images": {
     "cid22-blossoms.png": {
       "JPEG XL": {
-        "bytes": 105038,
-        "ssimulacra2": 90.0777
+        "bytes": 110612,
+        "ssimulacra2": 90.4125
       },
       "WebP": {
         "bytes": 118162,
@@ -15,8 +15,8 @@
         "ssimulacra2": 89.7455
       },
       "jpegli": {
-        "bytes": 137045,
-        "ssimulacra2": 90.1094
+        "bytes": 135401,
+        "ssimulacra2": 89.9657
       },
       "mozjpeg": {
         "bytes": 164234,
@@ -29,8 +29,8 @@
     },
     "cid22-church.png": {
       "JPEG XL": {
-        "bytes": 61171,
-        "ssimulacra2": 89.8528
+        "bytes": 64757,
+        "ssimulacra2": 90.4452
       },
       "AVIF": {
         "bytes": 68127,
@@ -41,8 +41,8 @@
         "ssimulacra2": 90.1109
       },
       "jpegli": {
-        "bytes": 78183,
-        "ssimulacra2": 89.7383
+        "bytes": 76803,
+        "ssimulacra2": 89.5806
       },
       "WebP": {
         "bytes": 94246,
@@ -55,16 +55,16 @@
     },
     "cid22-friends.png": {
       "JPEG XL": {
-        "bytes": 52793,
-        "ssimulacra2": 89.8345
+        "bytes": 52391,
+        "ssimulacra2": 89.7791
       },
       "AVIF": {
         "bytes": 54356,
         "ssimulacra2": 89.9703
       },
       "jpegli": {
-        "bytes": 64424,
-        "ssimulacra2": 89.7992
+        "bytes": 63577,
+        "ssimulacra2": 89.6534
       },
       "HEIC": {
         "bytes": 79196,
@@ -85,8 +85,8 @@
         "ssimulacra2": 89.8655
       },
       "JPEG XL": {
-        "bytes": 44539,
-        "ssimulacra2": 90.2433
+        "bytes": 46498,
+        "ssimulacra2": 90.3591
       },
       "WebP": {
         "bytes": 46758,
@@ -97,8 +97,8 @@
         "ssimulacra2": 88.0146
       },
       "jpegli": {
-        "bytes": 80411,
-        "ssimulacra2": 89.9226
+        "bytes": 79712,
+        "ssimulacra2": 89.9238
       },
       "mozjpeg": {
         "bytes": 100129,
@@ -107,20 +107,20 @@
     },
     "forest-leaves.png": {
       "JPEG XL": {
-        "bytes": 626391,
-        "ssimulacra2": 89.6703
+        "bytes": 620297,
+        "ssimulacra2": 89.5649
       },
       "HEIC": {
         "bytes": 678675,
         "ssimulacra2": 89.8674
       },
-      "jpegli": {
-        "bytes": 741875,
-        "ssimulacra2": 89.8683
-      },
       "WebP": {
         "bytes": 753448,
         "ssimulacra2": 89.5178
+      },
+      "jpegli": {
+        "bytes": 777042,
+        "ssimulacra2": 90.3612
       },
       "AVIF": {
         "bytes": 824552,
@@ -141,16 +141,16 @@
         "ssimulacra2": 73.4622
       },
       "JPEG XL": {
-        "bytes": 75252,
-        "ssimulacra2": 89.8274
+        "bytes": 79267,
+        "ssimulacra2": 89.9749
       },
       "HEIC": {
         "bytes": 97122,
         "ssimulacra2": 73.3802
       },
       "jpegli": {
-        "bytes": 113660,
-        "ssimulacra2": 89.2709
+        "bytes": 130978,
+        "ssimulacra2": 90.4667
       },
       "mozjpeg": {
         "bytes": 180740,
@@ -163,8 +163,8 @@
         "ssimulacra2": 89.8185
       },
       "JPEG XL": {
-        "bytes": 98049,
-        "ssimulacra2": 89.6087
+        "bytes": 102426,
+        "ssimulacra2": 90.0925
       },
       "WebP": {
         "bytes": 117598,
