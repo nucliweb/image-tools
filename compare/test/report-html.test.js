@@ -174,3 +174,15 @@ test("the page script is valid JavaScript", () => {
   const source = buildHtml(batch).match(/<script>(.*?)<\/script>/s)[1];
   assert.doesNotThrow(() => new Script(source));
 });
+
+test("the page compares the size at the target, and reports a tie", () => {
+  const close = structuredClone(batch);
+  close.images = [close.images[1]];
+  close.images[0].codecs[0].preview.bytesAtTarget = 79;
+  close.images[0].codecs[1].preview.bytesAtTarget = 80;
+  const data = toClientData(close);
+  assert.equal(readAt(data.images[0].codecs[0], 90, 0.5).bytes, 79);
+  assert.equal(data.images[0].codecs[0].preview.bytes, 60, "the viewer still describes the real file");
+  const rows = summarizeImages(data.images, 90, 0.5, readAt, data.tieMargin);
+  assert.deepEqual(rows.map((r) => [r.id, r.wins, r.ties]), [["webp", 0, 1], ["jxl", 0, 1], ["mozjpeg", 0, 0]]);
+});

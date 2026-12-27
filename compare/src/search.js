@@ -16,6 +16,11 @@
  * @param {number} [opts.maxIterations]
  * @param {boolean} [opts.increasing] Whether the score increases with the knob.
  * @param {(knob: number) => number} opts.evaluate  Measures the score at a knob value.
+ * @param {boolean} [opts.bracket]    When the search stops with every score on one side of
+ *   the target, keep halving until one lands on the other side, so the size at the target
+ *   can be interpolated. These extra evaluations never change the result returned.
+ * @param {number} [opts.minStep]     Bracketing stops once the interval is narrower than this,
+ *   as the knob would round to a value already tried.
  * @returns {{ value: number, score: number, iterations: number }}
  */
 export function searchForTarget({
@@ -26,18 +31,26 @@ export function searchForTarget({
   maxIterations = 12,
   increasing = true,
   evaluate,
+  bracket = false,
+  minStep = 0,
 }) {
   let best = null;
+  let settled = false;
+  let below = false;
+  let above = false;
 
   for (let i = 0; i < maxIterations; i += 1) {
+    if (settled && (!bracket || (below && above) || hi - lo < minStep)) break;
     const mid = (lo + hi) / 2;
     const score = evaluate(mid);
+    if (score <= target) below = true;
+    if (score >= target) above = true;
 
-    if (best === null || Math.abs(score - target) < Math.abs(best.score - target)) {
+    if (!settled && (best === null || Math.abs(score - target) < Math.abs(best.score - target))) {
       best = { value: mid, score, iterations: i + 1 };
     }
 
-    if (Math.abs(score - target) <= tolerance) break;
+    if (Math.abs(score - target) <= tolerance) settled = true;
 
     const scoreTooLow = increasing ? score < target : score > target;
     if (scoreTooLow) {
@@ -57,6 +70,45 @@ export function searchForTarget({
  */
 export function meetsTarget(score, target, tolerance) {
   return score >= target - tolerance;
+}
+
+/** The encode whose score is closest to the target, or null when there are none. */
+export function closestSample(samples, target) {
+  return samples.reduce((best, p) => (!best || Math.abs(p.score - target) < Math.abs(best.score - target) ? p : best), null);
+}
+
+/**
+ * Estimate the size at exactly the target score from a search's encodes: a search
+ * stops within a tolerance, and that slack alone can move a size by several percent.
+ * Interpolates ln(bytes) linearly between the closest encode on each side of the
+ * target. Returns null without one on each side, since extrapolating is unreliable.
+ *
+ * @param {Array<{ score: number, bytes: number }>} samples
+ * @returns {number | null} bytes, rounded
+ */
+export function sizeAtTarget(samples, target) {
+  const below = closestSample(samples.filter((p) => p.score <= target), target);
+  const above = closestSample(samples.filter((p) => p.score >= target), target);
+  if (!below || !above) return null;
+  if (below.score === above.score) return below.bytes;
+  const t = (target - below.score) / (above.score - below.score);
+  return Math.round(Math.exp(Math.log(below.bytes) * (1 - t) + Math.log(above.bytes) * t));
+}
+
+/**
+ * Sizes at the target closer than this fraction are a tie. The estimate's own error is
+ * about 1% (see "Size at the target and ties" in the README), so a smaller difference
+ * does not say which codec is ahead.
+ */
+export const TIE_MARGIN = 0.02;
+
+/**
+ * The entries whose size is within the margin of the smallest: one is a clear winner,
+ * more are a tie. Also embedded in the HTML report, so it must stay self-contained.
+ */
+export function smallestAtTarget(entries, sizeOf, margin) {
+  const min = Math.min(...entries.map(sizeOf));
+  return entries.filter((e) => sizeOf(e) <= min * (1 + margin));
 }
 
 /**

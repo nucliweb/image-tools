@@ -1,5 +1,6 @@
 import { statSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { smallestAtTarget, TIE_MARGIN } from "./search.js";
 
 /**
  * Expand input paths into a flat list of image files. A directory contributes its
@@ -35,6 +36,9 @@ const mean = (nums) => nums.reduce((sum, n) => sum + n, 0) / nums.length;
  * win count (smallest file for an image), mean savings vs a baseline codec, and
  * how many images reached the target.
  *
+ * Sizes are compared at exactly the target (bytesAtTarget), and an image where the
+ * smallest are within TIE_MARGIN of each other is a tie for those codecs, not a win.
+ *
  * Only results that meet the target count towards the averages, wins and savings: a
  * file that falls short is smaller because it looks worse. Savings also need the
  * baseline to meet the target on that image. Averages of codecs that reached
@@ -43,34 +47,34 @@ const mean = (nums) => nums.reduce((sum, n) => sum + n, 0) / nums.length;
  *
  * @param {Array<{ image: string, results: Array<object> }>} perImage
  * @param {{ baselineId?: string }} [opts]
- * @returns {Array<{ id, name, avgBpp, savingsPct, savingsCount, wins, reached, count }>}
+ * @returns {Array<{ id, name, avgBpp, savingsPct, savingsCount, wins, ties, reached, count }>}
  *   `reached` is the number of images avgBpp covers, `savingsCount` those savingsPct covers.
  */
 export function aggregate(perImage, { baselineId } = {}) {
   const byId = new Map();
-  const winsById = new Map();
+  const sizeOf = (r) => r.bytesAtTarget ?? r.bytes;
 
   for (const { results } of perImage) {
     // A codec that failed or fell short on an image counts as an attempt, but has no
     // size at the target to average, win with or compare.
     const comparable = results.filter((r) => !r.failed && r.meetsTarget);
-    const winner = comparable.reduce((best, r) => (!best || r.bytes < best.bytes ? r : best), null);
-    if (winner) winsById.set(winner.id, (winsById.get(winner.id) || 0) + 1);
+    const smallest = smallestAtTarget(comparable, sizeOf, TIE_MARGIN);
 
     const baseline = baselineId ? comparable.find((r) => r.id === baselineId) : null;
 
     for (const r of results) {
       let entry = byId.get(r.id);
       if (!entry) {
-        entry = { id: r.id, name: r.name, bpps: [], savings: [], reached: 0, count: 0 };
+        entry = { id: r.id, name: r.name, bpps: [], savings: [], wins: 0, ties: 0, reached: 0, count: 0 };
         byId.set(r.id, entry);
       }
       entry.count += 1;
       if (r.failed || !r.meetsTarget) continue;
-      entry.bpps.push(r.bpp);
+      entry.bpps.push((r.bpp * sizeOf(r)) / r.bytes);
       entry.reached += 1;
-      if (baseline && baseline.bytes > 0) {
-        entry.savings.push((1 - r.bytes / baseline.bytes) * 100);
+      if (smallest.includes(r)) entry[smallest.length > 1 ? "ties" : "wins"] += 1;
+      if (baseline && sizeOf(baseline) > 0) {
+        entry.savings.push((1 - sizeOf(r) / sizeOf(baseline)) * 100);
       }
     }
   }
@@ -82,7 +86,8 @@ export function aggregate(perImage, { baselineId } = {}) {
       avgBpp: e.bpps.length ? mean(e.bpps) : null,
       savingsPct: e.savings.length ? mean(e.savings) : null,
       savingsCount: e.savings.length,
-      wins: winsById.get(e.id) || 0,
+      wins: e.wins,
+      ties: e.ties,
       reached: e.reached,
       count: e.count,
     }))

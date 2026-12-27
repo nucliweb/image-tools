@@ -117,3 +117,19 @@ test("aggregate has no averages for a codec that never reaches the target", () =
   assert.equal(rows[0].wins, 0);
   assert.equal(rows[0].reached, 0);
 });
+
+test("aggregate compares the sizes estimated at the target, and counts ties apart from wins", () => {
+  const at = (id, bytes, bytesAtTarget) => ({ id, name: id, bytes, bpp: bytes / 100, bytesAtTarget, meetsTarget: true });
+  const rows = aggregate(
+    [
+      { image: "tie.png", results: [at("avif", 93, 100), at("jxl", 100, 101), at("mozjpeg", 200, 200)] },
+      { image: "clear.png", results: [at("avif", 95, 100), at("jxl", 94, 110), at("mozjpeg", 200, 200)] },
+    ],
+    { baselineId: "mozjpeg" },
+  );
+  const [avif, jxl] = ["avif", "jxl"].map((id) => rows.find((r) => r.id === id));
+  assert.deepEqual([avif.wins, avif.ties], [1, 1]);
+  assert.deepEqual([jxl.wins, jxl.ties], [0, 1], "94 bytes at a lower score is not the smallest at the target");
+  assert.equal(avif.savingsPct, 50);
+  assert.ok(Math.abs(avif.avgBpp - 1) < 1e-9);
+});

@@ -1,4 +1,5 @@
 import { imageBdRates } from "./rd.js";
+import { smallestAtTarget, TIE_MARGIN } from "./search.js";
 
 const bySizeAscending = (a, b) => a.bytes - b.bytes;
 
@@ -8,14 +9,16 @@ const measuredFirst = (results) => [
   ...results.filter((r) => r.failed),
 ];
 
+const sizeOf = (r) => r.bytesAtTarget ?? r.bytes;
+
 /**
- * Comparison order: the codecs at the target quality smallest first, then those that
+ * Comparison order: the codecs at the target quality by size there, then those that
  * fell short (their size is not comparable), then the ones that failed.
  */
 const comparableFirst = (results) => {
   const rows = measuredFirst(results);
   const short = (r) => !r.failed && r.meetsTarget === false;
-  return [...rows.filter((r) => !r.failed && !short(r)), ...rows.filter(short), ...rows.filter((r) => r.failed)];
+  return [...rows.filter((r) => !r.failed && !short(r)).sort((a, b) => sizeOf(a) - sizeOf(b)), ...rows.filter(short), ...rows.filter((r) => r.failed)];
 };
 
 /** Footnote lines naming each failed codec and why it failed. */
@@ -78,7 +81,7 @@ function asciiTable(columns, rows) {
 
 /**
  * Render results as an ASCII comparison table: the codecs that reach the target
- * smallest first, then those that fall short of it.
+ * by their size at it, smallest first, then those that fall short of it.
  */
 export function toComparisonTable(results, meta) {
   const rows = comparableFirst(results);
@@ -88,6 +91,7 @@ export function toComparisonTable(results, meta) {
     { header: "Size", align: "right" },
     { header: "bpp", align: "right" },
     { header: "ssimulacra2", align: "right" },
+    { header: "at target", align: "right" },
     { header: "dssim", align: "right" },
     { header: "iters", align: "right" },
     { header: "encode", align: "right" },
@@ -105,6 +109,7 @@ export function toComparisonTable(results, meta) {
     formatBytes(r.bytes),
     r.bpp.toFixed(3),
     `${r.ssimulacra2.toFixed(2)}${r.reached === false ? " *" : ""}`,
+    r.meetsTarget === false ? "—" : `${formatBytes(sizeOf(r))}${r.atTargetEstimated === false ? " ~" : ""}`,
     r.dssim.toFixed(5),
     String(r.iterations),
     formatDuration(r.encodeWallMs),
@@ -128,6 +133,13 @@ export function toComparisonTable(results, meta) {
   if (rows.some((r) => !r.failed && r.meetsTarget === false)) {
     footnote.push("  Codecs below the target are listed after the rest: their files are smaller at a lower quality.");
   }
+  if (rows.some((r) => !r.failed && r.meetsTarget !== false && r.atTargetEstimated === false)) {
+    footnote.push("", "~ no encode on the other side of the target to interpolate with; the size of the closest one.");
+  }
+  const tied = smallestAtTarget(rows.filter((r) => !r.failed && r.meetsTarget !== false), sizeOf, TIE_MARGIN);
+  if (tied.length > 1) {
+    footnote.push("", `Tie: ${tied.map((r) => r.name).join(", ")} (within ${TIE_MARGIN * 100}% at the target).`);
+  }
   const failures = failureNotes(rows.filter((r) => r.failed));
   return [...heading, asciiTable(columns, body), ...footnote, ...failures].join("\n");
 }
@@ -139,6 +151,7 @@ export function toAggregateTable(rows, meta) {
     { header: "Codec", align: "left" },
     { header: "avg bpp", align: "right" },
     { header: "wins", align: "right" },
+    { header: "ties", align: "right" },
     { header: `savings vs ${baseline}`, align: "right" },
     { header: "reached target", align: "right" },
   ];
@@ -146,12 +159,14 @@ export function toAggregateTable(rows, meta) {
     r.name,
     r.avgBpp === null ? "n/a" : r.avgBpp.toFixed(3),
     String(r.wins),
+    String(r.ties ?? 0),
     r.savingsPct === null ? "n/a" : `${r.savingsPct.toFixed(1)}% (${r.savingsCount}/${r.count})`,
     `${r.reached}/${r.count}`,
   ]);
   const heading = [
     `Batch summary — ${meta.imageCount} images, target ssimulacra2 ${meta.target}`,
-    "Averages, wins and savings count only the images where a codec reaches the target.",
+    "Averages, wins and savings use the size at the target, on the images where a codec reaches it.",
+    `A tie is an image where the smallest sizes are within ${TIE_MARGIN * 100}% of each other.`,
     "",
   ];
   return [...heading, asciiTable(columns, body)].join("\n");
@@ -177,7 +192,9 @@ const SINGLE_FIELDS = [
   (r) => csvMs(r.totalEncodeCpuMs),
   (r) => r.encodePeakBytes ?? "",
 ];
-const BATCH_FIELDS = [...SINGLE_FIELDS.slice(0, 5), (r) => r.reached, ...SINGLE_FIELDS.slice(5)];
+const atTargetField = (r) => (r.meetsTarget === false ? "" : sizeOf(r));
+const COMPARISON_FIELDS = [...SINGLE_FIELDS, atTargetField];
+const BATCH_FIELDS = [...SINGLE_FIELDS.slice(0, 5), (r) => r.reached, ...SINGLE_FIELDS.slice(5), atTargetField];
 
 /** One CSV row: the codec, its metrics (empty for a failed codec), and the error. */
 function csvRow(r, fields) {
@@ -189,7 +206,7 @@ function csvRow(r, fields) {
 export function toBatchCsv(perImage) {
   const head =
     "image,codec,setting,bytes,bpp,ssimulacra2,dssim,reached,iterations," +
-    "encode_wall_ms,encode_cpu_ms,total_encode_wall_ms,total_encode_cpu_ms,encode_peak_rss_bytes,error";
+    "encode_wall_ms,encode_cpu_ms,total_encode_wall_ms,total_encode_cpu_ms,encode_peak_rss_bytes,bytes_at_target,error";
   const lines = [];
   for (const { image, results } of perImage) {
     for (const r of measuredFirst(results)) {
@@ -203,8 +220,8 @@ export function toBatchCsv(perImage) {
 export function toCsv(results) {
   const header =
     "codec,setting,bytes,bpp,ssimulacra2,dssim,iterations," +
-    "encode_wall_ms,encode_cpu_ms,total_encode_wall_ms,total_encode_cpu_ms,encode_peak_rss_bytes,error";
-  return [header, ...measuredFirst(results).map((r) => csvRow(r, SINGLE_FIELDS))].join("\n");
+    "encode_wall_ms,encode_cpu_ms,total_encode_wall_ms,total_encode_cpu_ms,encode_peak_rss_bytes,bytes_at_target,error";
+  return [header, ...measuredFirst(results).map((r) => csvRow(r, COMPARISON_FIELDS))].join("\n");
 }
 
 const formatBdRate = (rate) => (rate === null ? "n/a" : `${rate > 0 ? "+" : ""}${rate.toFixed(1)}%`);
