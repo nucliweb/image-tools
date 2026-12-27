@@ -186,3 +186,10 @@ test("the page compares the size at the target, and reports a tie", () => {
   const rows = summarizeImages(data.images, 90, 0.5, readAt, data.tieMargin);
   assert.deepEqual(rows.map((r) => [r.id, r.wins, r.ties]), [["webp", 0, 1], ["jxl", 0, 1], ["mozjpeg", 0, 0]]);
 });
+
+test("the page compares a codec whose settings step over the target", () => {
+  const stepped = structuredClone(batch);
+  Object.assign(stepped.images[0].codecs[0].preview, { ssimulacra2: 89.2, bytesAtTarget: 55, meetsTarget: true });
+  const webp = toClientData(stepped).images[0].codecs[0];
+  assert.deepEqual(readAt(webp, 90, 0.5), { bytes: 55, bpp: 0.55, reached: true });
+});

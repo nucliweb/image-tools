@@ -198,3 +198,21 @@ test("CSV carries the size at the target, empty when the codec falls short", () 
   assert.match(csv[1], /,,$/);
   assert.match(csv[2], /,54321,$/);
 });
+
+test("tables tell a target between two settings from one out of the codec's range", () => {
+  const between = { ...results[0], ssimulacra2: 90.67, reached: false, steppedOver: true, meetsTarget: true };
+  const out = { ...results[1], ssimulacra2: 73, reached: false, steppedOver: false, meetsTarget: false };
+  const table = toComparisonTable([between, out], meta);
+  assert.match(table, /90\.67 \^/);
+  assert.match(table, /73\.00 \*/);
+  assert.match(table, /\^ the target falls between two settings/);
+  assert.match(table, /\* no setting tried reaches the target/);
+  const only = toComparisonTable([between], meta);
+  assert.doesNotMatch(only, /\* no setting/, "only the notes in use");
+
+  const rd = { image: "a.png", width: 1, height: 1, codecs: [{ id: "avif", name: "AVIF", points: [{ target: 80, ...between }, { target: 90, ...out }] }] };
+  const rdTable = toRdTable(rd, { targets: [80, 90], baselineId: "avif", baselineName: "AVIF" });
+  assert.match(rdTable, /1\.708 \^/);
+  assert.match(rdTable, /1\.276 \*/);
+  assert.match(rdTable, /\^ the target falls between two settings/);
+});

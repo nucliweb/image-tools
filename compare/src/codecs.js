@@ -4,6 +4,7 @@
  * Each codec exposes a single quality "knob" that is monotonic against perceptual
  * score, so the harness can binary-search it to an equal target:
  *   - cjxl / cjpegli use `-d` (butteraugli distance): lower distance, higher quality.
+ *     The range starts at 0.05, where their quality levels off; cjxl's 0 is lossless.
  *   - avifenc / cwebp use `-q` (0..100): higher quality value, higher quality.
  */
 
@@ -17,7 +18,7 @@ export const CODECS = {
     ext: "jxl",
     encoder: "cjxl",
     decoder: "djxl",
-    knob: { lo: 0.4, hi: 15, increasing: false, integer: false },
+    knob: { lo: 0.05, hi: 15, increasing: false, integer: false },
     sweep: [5, 3, 2, 1, 0.5],
     label: (knob) => `-d ${round2(knob)}`,
     encodeArgs: (input, output, knob) => [input, output, "-d", String(round2(knob))],
@@ -33,7 +34,7 @@ export const CODECS = {
     ext: "jpg",
     encoder: "cjpegli",
     decoder: "djpegli",
-    knob: { lo: 0.4, hi: 15, increasing: false, integer: false },
+    knob: { lo: 0.05, hi: 15, increasing: false, integer: false },
     sweep: [5, 3, 2, 1, 0.5],
     label: (knob) => `-d ${round2(knob)}`,
     encodeArgs: (input, output, knob) => [input, output, "-d", String(round2(knob))],

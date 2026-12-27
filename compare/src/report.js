@@ -9,6 +9,20 @@ const measuredFirst = (results) => [
   ...results.filter((r) => r.failed),
 ];
 
+/** Mark a score off the target: ^ when it falls between two settings, * when out of range. */
+const offTargetMark = (r) => (r.reached !== false ? "" : r.steppedOver ? " ^" : " *");
+
+/** The footnotes for the marks in use. */
+const offTargetNotes = (results) => {
+  const marks = results.map(offTargetMark);
+  return [
+    ...(marks.includes(" *")
+      ? ["", "* no setting tried reaches the target (codec range exhausted, or --max-iterations too low); closest shown."]
+      : []),
+    ...(marks.includes(" ^") ? ["", "^ the target falls between two settings of the codec; closest shown."] : []),
+  ];
+};
+
 const sizeOf = (r) => r.bytesAtTarget ?? r.bytes;
 
 /**
@@ -108,7 +122,7 @@ export function toComparisonTable(results, meta) {
     r.label,
     formatBytes(r.bytes),
     r.bpp.toFixed(3),
-    `${r.ssimulacra2.toFixed(2)}${r.reached === false ? " *" : ""}`,
+    `${r.ssimulacra2.toFixed(2)}${offTargetMark(r)}`,
     r.meetsTarget === false ? "—" : `${formatBytes(sizeOf(r))}${r.atTargetEstimated === false ? " ~" : ""}`,
     r.dssim.toFixed(5),
     String(r.iterations),
@@ -127,9 +141,7 @@ export function toComparisonTable(results, meta) {
       : [`Effort: ${meta.effort} (matched where supported; codecs without an effort knob use their default).`]),
     "",
   ];
-  const footnote = rows.some((r) => r.reached === false)
-    ? ["", "* target not reachable for this image (codec range exhausted); closest setting shown."]
-    : [];
+  const footnote = offTargetNotes(rows);
   if (rows.some((r) => !r.failed && r.meetsTarget === false)) {
     footnote.push("  Codecs below the target are listed after the rest: their files are smaller at a lower quality.");
   }
@@ -244,7 +256,7 @@ export function toRdTable(imageRd, meta) {
     ...meta.targets.map((t) => {
       const p = c.points.find((point) => point.target === t);
       if (!p) return "n/a";
-      return p.failed ? "failed" : `${p.bpp.toFixed(3)}${p.reached === false ? " *" : ""}`;
+      return p.failed ? "failed" : `${p.bpp.toFixed(3)}${offTargetMark(p)}`;
     }),
     c.id === meta.baselineId ? "baseline" : formatBdRate(rates.get(c.id)),
   ]);
@@ -253,10 +265,7 @@ export function toRdTable(imageRd, meta) {
     `Targets: ssimulacra2 ${meta.targets.join(", ")} (bpp at each; BD-rate < 0 means fewer bits at equal quality).`,
     "",
   ];
-  const unreached = rows.some((c) => c.points.some((p) => p.reached === false));
-  const footnote = unreached
-    ? ["", "* target not reachable for this image (codec range exhausted); closest setting shown."]
-    : [];
+  const footnote = offTargetNotes(rows.flatMap((c) => c.points));
   const failures = failureNotes(
     rows.flatMap((c) => c.points.filter((p) => p.failed).map((p) => ({ name: c.name, at: ` at ${p.target}`, error: p.error }))),
   );

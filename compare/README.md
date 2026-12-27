@@ -28,10 +28,11 @@ node compare/bin/compare.js reference.png --target 90 --csv results.csv
 Each argument may be a PNG file or a directory of PNGs. With more than one image,
 a per-image table is printed for each, followed by a **batch summary**: average
 bpp, how many images each codec wins (smallest size at the target) or ties, and mean
-size savings versus mozjpeg. A codec that cannot land within tolerance of the target for an image (its
-range is exhausted) is marked with `*`.
+size savings versus mozjpeg. A codec that cannot land within tolerance of the target for an image is marked with
+`*` when no setting reaches it (its range is exhausted), or with `^` when the target
+falls between two of its settings, as with AVIF's whole-number quantizer.
 
-A codec that stays **below** the target is not compared on size: its file is smaller because it looks worse, not because the codec is more efficient. The table lists it after the codecs that reach the target, and it gets no win and no savings on that image. The batch summary averages each codec only over the images where it reaches the target (`reached target`), and savings also need mozjpeg to reach it there, so each figure says how many images it covers, as in `32.7% (1/7)`. Averages over different images are not like for like, so the codecs that reach the target on every image are listed first. A codec that lands above the target still counts, since it gives more quality than asked for.
+A codec that stays **below** the target is not compared on size: its file is smaller because it looks worse, not because the codec is more efficient. The table lists it after the codecs that reach the target, and it gets no win and no savings on that image. The batch summary averages each codec only over the images where it reaches the target (`reached target`), and savings also need mozjpeg to reach it there, so each figure says how many images it covers, as in `32.7% (1/7)`. Averages over different images are not like for like, so the codecs that reach the target on every image are listed first. A codec that lands above the target still counts, since it gives more quality than asked for, and so does one marked `^`, since it has a setting on each side.
 
 A codec that fails on an image (its encoder rejects the input or crashes) does not stop the run: its row reads `failed`, a `†` note below the table gives the encoder's error, the CSV keeps the row with empty metrics and the message in its `error` column, and the batch summary, BD-rate and HTML report leave it out (the report's summary shows on how many images each codec reaches the target, and only one that does on all of them is marked best).
 
@@ -171,9 +172,9 @@ An ASCII table (and optional CSV), sorted by the [size at the target](#size-at-t
 | Codec   | Setting      |     Size |   bpp | ssimulacra2 | at target |   dssim | iters | encode |    cpu |   memory | enc total | cpu total |
 +---------+--------------+----------+-------+-------------+-----------+---------+-------+--------+--------+----------+-----------+-----------+
 | AVIF    | --min/max 10 | 47.0 KiB | 1.469 |       89.84 |  48.1 KiB | 0.00032 |     5 |  50 ms |  90 ms | 21.5 MiB |    280 ms |    520 ms |
-| JPEG XL | -d 0.74      | 51.6 KiB | 1.611 |       89.85 |  52.3 KiB | 0.00027 |     7 |  30 ms | 150 ms | 41.5 MiB |    250 ms |    1.21 s |
-| jpegli  | -d 0.74      | 62.9 KiB | 1.966 |       89.80 |  64.2 KiB | 0.00025 |     7 |   0 ms |   0 ms |  6.5 MiB |     10 ms |      0 ms |
-| HEIC    | -q 75        | 77.5 KiB | 2.422 |       90.03 |  77.1 KiB | 0.00016 |     2 | 110 ms | 250 ms | 65.5 MiB |    300 ms |    650 ms |
+| JPEG XL | -d 0.75      | 51.2 KiB | 1.599 |       89.80 |  52.2 KiB | 0.00028 |     6 |  30 ms | 150 ms | 41.4 MiB |    210 ms |    1.04 s |
+| jpegli  | -d 0.75      | 62.1 KiB | 1.940 |       89.65 |  64.3 KiB | 0.00026 |     6 |   0 ms |   0 ms |  6.5 MiB |      0 ms |      0 ms |
+| HEIC    | -q 75        | 77.5 KiB | 2.422 |       90.03 |  77.1 KiB | 0.00016 |     2 | 110 ms | 250 ms | 65.6 MiB |    290 ms |    650 ms |
 | mozjpeg | -quality 94  | 89.4 KiB | 2.794 |       90.25 |  87.0 KiB | 0.00024 |     4 |  30 ms |  30 ms |  5.9 MiB |    100 ms |    100 ms |
 | WebP    | -q 99        | 85.2 KiB | 2.662 |     89.44 * |         — | 0.00023 |     7 |  20 ms |  20 ms |  4.5 MiB |    200 ms |    190 ms |
 +---------+--------------+----------+-------+-------------+-----------+---------+-------+--------+--------+----------+-----------+-----------+
@@ -185,7 +186,7 @@ The search stops within `--tolerance` of the target (0.5 points by default), so 
 
 When the search stops with every encode on one side of the target, it runs up to a few more until one lands on the other side, because extrapolating is unreliable. They never change the chosen setting or `iters`, but they count in `enc total` and `cpu total`. Where the codec has no such setting, `at target` is the size of its closest encode, marked `~`.
 
-Checked against a much finer search (tolerance 0.03) on six demo images at targets 75 and 90, interpolating is off by 0.1–0.3% in the median and by up to 1.3% in nine cases out of ten, with a worst case of 3.4%. The file's own size is off by 0.9–1.9% in the median and by up to 6.9%. So sizes within **2%** of each other at the target count as a **tie**: the run cannot tell which codec is ahead. On the church photograph JPEG XL's file is 7.7% larger than AVIF's, but the finer search puts them 0.7% apart.
+Checked against a much finer search (tolerance 0.03) on six demo images at targets 75 and 90, interpolating is off by 0.2% in the median and by up to 0.7% in nine cases out of ten, with a worst case of 5.8% on the flat illustration in JPEG XL, whose score moves up and down by a few tenths between neighbouring settings. The file's own size is off by 1.6% in the median, 5.0% in nine cases out of ten and 11.4% at worst. Between two codecs, the estimated gap is within 1.5% of the finer one in 95% of the pairs, so sizes within **2%** of each other at the target count as a **tie**: the run cannot tell which codec is ahead. On the church photograph JPEG XL's file is 14% larger than AVIF's; the estimate puts them 2.7% apart and the finer search 0.7%, so read a win by a few percent as weak evidence.
 
 The CSV adds `bytes_at_target`, empty for a codec below the target. [Rate-distortion mode](#rate-distortion-mode) does not need the estimate: BD-rate already compares the curves at equal quality.
 

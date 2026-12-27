@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { searchForTarget, searchForBudget, meetsTarget, sizeAtTarget, smallestAtTarget, closestSample } from "../src/search.js";
+import { searchForTarget, searchForBudget, meetsTarget, sizeAtTarget, smallestAtTarget, closestSample, judgeTarget } from "../src/search.js";
 
 test("converges to the target on an increasing function", () => {
   // evaluate(x) = x, so the target score equals the value we search for.
@@ -190,4 +190,33 @@ test("closestSample is the encode nearest the target, on either side", () => {
   const samples = [{ score: 89.52, bytes: 1 }, { score: 89.98, bytes: 2 }, { score: 88, bytes: 3 }];
   assert.equal(closestSample(samples, 90).bytes, 2);
   assert.equal(closestSample([], 90), null);
+});
+
+const judge = (scores, target = 90) => {
+  const samples = scores.map((score) => ({ score, bytes: Math.round(score * 10) }));
+  return judgeTarget(closestSample(samples, target).score, samples, target, 0.5);
+};
+
+test("judgeTarget: within tolerance, the target is reached", () => {
+  const r = judge([89.8, 90.6]);
+  assert.deepEqual([r.reached, r.steppedOver, r.meetsTarget, r.atTargetEstimated], [true, false, true, true]);
+});
+
+test("judgeTarget: a codec whose settings step over the target is compared by its estimate", () => {
+  const r = judge([89.2, 91.1]);
+  assert.equal(r.reached, false);
+  assert.equal(r.steppedOver, true);
+  assert.equal(r.meetsTarget, true, "it has a setting above the target, so it can reach that quality");
+  assert.equal(r.atTargetEstimated, true);
+  assert.ok(r.bytesAtTarget > 892 && r.bytesAtTarget < 911);
+});
+
+test("judgeTarget: a codec with every setting below the target falls short", () => {
+  const r = judge([73, 60]);
+  assert.deepEqual([r.reached, r.steppedOver, r.meetsTarget, r.bytesAtTarget, r.atTargetEstimated], [false, false, false, null, false]);
+});
+
+test("judgeTarget: a codec with every setting above the target still counts", () => {
+  const r = judge([95, 97]);
+  assert.deepEqual([r.reached, r.steppedOver, r.meetsTarget, r.bytesAtTarget, r.atTargetEstimated], [false, false, true, 950, false]);
 });

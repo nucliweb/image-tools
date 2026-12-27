@@ -227,6 +227,7 @@ function main() {
           bytes: op.bytes,
           dssim: op.dssim,
           bytesAtTarget: op.bytesAtTarget,
+          meetsTarget: op.meetsTarget,
           label: op.label,
           dataUri: embed(op.decodedPng, dims),
           encodeWallMs: op.encodeWallMs,
