@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { searchForTarget, searchForBudget, meetsTarget } from "../src/search.js";
+import { searchForTarget, searchForBudget, meetsTarget, sizeAtTarget, smallestAtTarget, closestSample } from "../src/search.js";
 
 test("converges to the target on an increasing function", () => {
   // evaluate(x) = x, so the target score equals the value we search for.
@@ -140,4 +140,54 @@ test("meetsTarget accepts a score within tolerance below the target, and any abo
   assert.equal(meetsTarget(89.5, 90, 0.5), true);
   assert.equal(meetsTarget(89.4, 90, 0.5), false);
   assert.equal(meetsTarget(97, 90, 0.5), true, "more quality than asked for still meets it");
+});
+
+test("sizeAtTarget interpolates the size between the encodes on each side of the target", () => {
+  const samples = [{ score: 80, bytes: 100 }, { score: 88, bytes: 200 }, { score: 92, bytes: 800 }, { score: 99, bytes: 5000 }];
+  assert.equal(sizeAtTarget(samples, 90), 400, "geometric midpoint: size grows exponentially with the score");
+  assert.equal(sizeAtTarget(samples, 88), 200, "a measured score needs no estimate");
+});
+
+test("sizeAtTarget does not extrapolate past the measured scores", () => {
+  assert.equal(sizeAtTarget([{ score: 80, bytes: 100 }, { score: 89.7, bytes: 200 }], 90), null);
+  assert.equal(sizeAtTarget([{ score: 90.2, bytes: 100 }], 90), null);
+});
+
+test("the search goes on to a score on the other side of the target, keeping its result", () => {
+  const seen = [];
+  const evaluate = (k) => (seen.push(k), k - 0.2);
+  const opts = { lo: 0, hi: 100, target: 50, tolerance: 0.5, evaluate };
+  assert.equal(searchForTarget(opts).value, 50);
+  assert.deepEqual(seen, [50], "nothing extra unless asked");
+  seen.length = 0;
+  const r = searchForTarget({ ...opts, minStep: 1, bracket: true });
+  assert.equal(r.value, 50, "the chosen setting does not change");
+  assert.equal(r.iterations, 1);
+  assert.deepEqual(seen, [50, 75], "one more, above the target");
+});
+
+test("the bracketing stops when the knob has no room left", () => {
+  let n = 0;
+  const r = searchForTarget({ lo: 0, hi: 100, target: 90, tolerance: 0.5, maxIterations: 20, minStep: 1, bracket: true, evaluate: (k) => (n++, Math.min(k, 89.6)) });
+  assert.equal(r.score, 89.6);
+  assert.ok(n <= 10, `${n} evaluations`);
+});
+
+test("smallestAtTarget returns every size within the tie margin of the smallest", () => {
+  const rows = [{ id: "a", b: 100 }, { id: "b", b: 101.9 }, { id: "c", b: 103 }];
+  assert.deepEqual(smallestAtTarget(rows, (r) => r.b, 0.02).map((r) => r.id), ["a", "b"]);
+  assert.deepEqual(smallestAtTarget([], (r) => r.b, 0.02), []);
+});
+
+test("the bracketing reaches an integer knob's last value", () => {
+  const seen = [];
+  const evaluate = (k) => (seen.push(Math.round(k)), Math.round(k) === 100 ? 90.3 : 89.8 - (99 - Math.round(k)));
+  searchForTarget({ lo: 1, hi: 100, target: 90, tolerance: 0.5, minStep: 0.5, bracket: true, evaluate });
+  assert.equal(seen.at(-1), 100);
+});
+
+test("closestSample is the encode nearest the target, on either side", () => {
+  const samples = [{ score: 89.52, bytes: 1 }, { score: 89.98, bytes: 2 }, { score: 88, bytes: 3 }];
+  assert.equal(closestSample(samples, 90).bytes, 2);
+  assert.equal(closestSample([], 90), null);
 });

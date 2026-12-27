@@ -1,6 +1,8 @@
 // Builds a self-contained, interactive HTML report from comparison + sweep data.
 // No external assets: images are embedded as data URIs and all CSS/JS is inline.
 
+import { smallestAtTarget, TIE_MARGIN } from "./search.js";
+
 const PALETTE = {
   jxl: "#4f46e5",
   avif: "#059669",
@@ -15,11 +17,11 @@ const PALETTE = {
   "heic-444": "#c4b5fd",
 };
 
-// readAt and summarizeImages run in the page: their source is embedded in the script,
-// so they must stay self-contained (no imports, no outer variables).
+// readAt, summarizeImages and smallestAtTarget run in the page: their source is embedded
+// in the script, so they can use each other but nothing else from outside.
 
 /**
- * A codec's size at quality s: the encode searched at that target if there is one,
+ * A codec's size at quality s: the size at the target its search found if there is one,
  * otherwise interpolated between its measured points. `reached` is false when the
  * codec's best measured quality falls short of s by more than the tolerance; the size
  * is then its closest encode, which cannot be compared at s.
@@ -28,7 +30,10 @@ export function readAt(codec, s, tolerance) {
   const pts = codec.points;
   const last = pts[pts.length - 1];
   const exact = pts.find((p) => p.t === s);
-  if (exact) return { bytes: exact.bytes, bpp: exact.bpp, reached: exact.s >= s - tolerance };
+  if (exact) {
+    const bytes = exact.atBytes ?? exact.bytes;
+    return { bytes, bpp: (exact.bpp * bytes) / exact.bytes, reached: exact.s >= s - tolerance };
+  }
   const reached = last.s >= s - tolerance;
   if (s <= pts[0].s) return { bytes: pts[0].bytes, bpp: pts[0].bpp, reached };
   if (s >= last.s) return { bytes: last.bytes, bpp: last.bpp, reached };
@@ -44,26 +49,26 @@ export function readAt(codec, s, tolerance) {
  * target count, savings need mozjpeg to reach it too, and codecs averaged over every
  * image come first.
  */
-export function summarizeImages(images, target, tolerance, read) {
+export function summarizeImages(images, target, tolerance, read, tieMargin = 0) {
   const acc = new Map();
   images.forEach((im) => {
     const rows = im.codecs.map((c) => ({ c, at: read(c, target, tolerance) }));
     const reached = rows.filter((r) => r.at.reached);
-    const winner = reached.reduce((a, b) => (!a || b.at.bytes < a.at.bytes ? b : a), null);
+    const smallest = smallestAtTarget(reached, (r) => r.at.bytes, tieMargin);
     const moz = reached.find((r) => r.c.id === "mozjpeg");
     rows.forEach((r) => {
-      if (!acc.has(r.c.id)) acc.set(r.c.id, { id: r.c.id, name: r.c.name, color: r.c.color, bpps: [], savs: [], wins: 0 });
+      if (!acc.has(r.c.id)) acc.set(r.c.id, { id: r.c.id, name: r.c.name, color: r.c.color, bpps: [], savs: [], wins: 0, ties: 0 });
       const e = acc.get(r.c.id);
       if (!r.at.reached) return;
       e.bpps.push(r.at.bpp);
-      if (r === winner) e.wins += 1;
+      if (smallest.includes(r)) e[smallest.length > 1 ? "ties" : "wins"] += 1;
       if (moz && moz.at.bytes > 0) e.savs.push((1 - r.at.bytes / moz.at.bytes) * 100);
     });
   });
   const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
   const all = (r) => Number(r.n === images.length);
   return [...acc.values()]
-    .map((e) => ({ id: e.id, name: e.name, color: e.color, n: e.bpps.length, avgBpp: mean(e.bpps), sav: mean(e.savs), savN: e.savs.length, wins: e.wins }))
+    .map((e) => ({ id: e.id, name: e.name, color: e.color, n: e.bpps.length, avgBpp: mean(e.bpps), sav: mean(e.savs), savN: e.savs.length, wins: e.wins, ties: e.ties }))
     .sort((a, b) => all(b) - all(a) || (a.avgBpp ?? Infinity) - (b.avgBpp ?? Infinity));
 }
 
@@ -84,10 +89,12 @@ export function toClientData(report) {
       }
     : null;
   const curve = (c) =>
-    rd ? c.points : [...c.points, { ...c.preview, target: report.target }].sort((a, b) => a.ssimulacra2 - b.ssimulacra2);
+    rd ? c.points : [...c.points, { ...c.preview, target: report.target, atBytes: c.preview.bytesAtTarget ?? undefined }].sort((a, b) => a.ssimulacra2 - b.ssimulacra2);
   return {
     target: report.target,
     tolerance: report.tolerance,
+    // An RD run has no size estimated at each target, too coarse to call a tie from.
+    tieMargin: rd ? 0 : TIE_MARGIN,
     rd,
     images: report.images.map((im) => ({
       name: im.name,
@@ -105,6 +112,7 @@ export function toClientData(report) {
           bytes: p.bytes,
           label: p.label,
           ...(p.target === undefined ? {} : { t: p.target }),
+          ...(p.atBytes === undefined ? {} : { atBytes: p.atBytes }),
         })),
         preview: {
           s: Number(c.preview.ssimulacra2.toFixed(2)),
@@ -208,6 +216,7 @@ const SCRIPT = [
   "function curImage(){ return DATA.images[imgIdx]; }",
   "function curCodec(){ return curImage().codecs.find(c => c.id === codecId) || curImage().codecs[0]; }",
   readAt.toString(),
+  smallestAtTarget.toString(),
   summarizeImages.toString(),
   "const at = (c, s) => readAt(c, s, DATA.tolerance);",
   "const maxS = c => c.points[c.points.length-1].s;",
@@ -252,10 +261,10 @@ const SCRIPT = [
   "  svg+='</svg>'; $('#chart').innerHTML=svg;",
   "}",
   "function renderReadout(){ const rows=curImage().codecs.map(c=>{ const it=at(c, selS); return {c, bytes:it.bytes, bpp:it.bpp, reached:it.reached}; });",
-  "  const min=Math.min.apply(null, rows.filter(r=>r.reached).map(r=>r.bytes));",
+  "  const smallest=smallestAtTarget(rows.filter(r=>r.reached), r=>r.bytes, DATA.tieMargin);",
   "  rows.sort((a,b)=>b.reached-a.reached||a.bytes-b.bytes);",
   "  let h='<table class=readout><tr><th>codec</th><th>size @ ss2 '+selS.toFixed(1)+'</th><th>bpp</th>'+(DATA.rd?'<th>BD-rate vs '+DATA.rd.baselineName+'</th>':'')+'</tr>';",
-  "  rows.forEach(r=>{ h+='<tr class='+(r.reached&&r.bytes===min?'win':'')+'><td><span class=swatch style=background:'+r.c.color+'></span>'+r.c.name+'</td>'+(r.reached?'<td>'+fmtKiB(r.bytes)+'</td><td>'+r.bpp.toFixed(3)+'</td>':'<td colspan=2>best measured: ss2 '+maxS(r.c).toFixed(1)+'</td>')+(DATA.rd?'<td>'+bdCell(r.c)+'</td>':'')+'</tr>'; });",
+  "  rows.forEach(r=>{ h+='<tr class='+(smallest.includes(r)?'win':'')+'><td><span class=swatch style=background:'+r.c.color+'></span>'+r.c.name+'</td>'+(r.reached?'<td>'+fmtKiB(r.bytes)+'</td><td>'+r.bpp.toFixed(3)+'</td>':'<td colspan=2>best measured: ss2 '+maxS(r.c).toFixed(1)+'</td>')+(DATA.rd?'<td>'+bdCell(r.c)+'</td>':'')+'</tr>'; });",
   "  h+='</table>'; $('#readout').innerHTML=h; $('#qval').textContent=selS.toFixed(1);",
   "}",
   "function renderTakeaway(){ const all=curImage().codecs.map(c=>({c:c, it:at(c, DATA.target)}));",
@@ -265,8 +274,10 @@ const SCRIPT = [
   "  let base=cs.find(x=>x.c.id==='mozjpeg'); if(!base||base.c.id===win.c.id) base=cs.reduce((a,b)=>b.bytes>a.bytes?b:a);",
   "  const pct=Math.round((1-win.bytes/base.bytes)*100);",
   "  const baseName=base.c.id==='mozjpeg'?'mozjpeg (baseline JPEG)':base.c.name;",
-  "  let msg='At equal quality (ssimulacra2 '+DATA.target+'), <b>'+win.c.name+'</b> is the smallest at <b>'+fmtKiB(win.bytes)+'</b>';",
-  "  if(win.c.id!==base.c.id && pct>0) msg+=', about <b>'+pct+'% smaller</b> than '+baseName;",
+  "  let msg='At equal quality (ssimulacra2 '+DATA.target+'), <b>'+win.c.name+'</b> is the smallest at '+(DATA.rd?'':'about ')+'<b>'+fmtKiB(win.bytes)+'</b>';",
+  "  const tied=smallestAtTarget(cs, x=>x.bytes, DATA.tieMargin).sort((a,b)=>a.bytes-b.bytes);",
+  "  if(tied.length>1) msg='At equal quality (ssimulacra2 '+DATA.target+'), <b>'+tied.map(x=>x.c.name).join('</b> and <b>')+'</b> are tied for the smallest, within '+DATA.tieMargin*100+'% of each other at about <b>'+fmtKiB(win.bytes)+'</b>';",
+  "  if(!tied.some(x=>x.c.id===base.c.id) && pct>0) msg+=', about <b>'+pct+'% smaller</b> than '+baseName;",
   "  if(DATA.rd){ const rated=curImage().codecs.filter(c=>c.id!==DATA.rd.baselineId && c.bd!=null);",
   "    if(rated.length){ const best=rated.reduce((a,b)=>b.bd<a.bd?b:a);",
   "      msg+='. Across the measured qualities, <b>'+best.name+'</b> has the best BD-rate: <b>'+fmtBd(best.bd)+'</b> bits vs '+DATA.rd.baselineName; } }",
@@ -275,12 +286,12 @@ const SCRIPT = [
   "}",
   "function renderAggregate(){ const box=$('#aggregate');",
   "  if(DATA.images.length<2){ box.style.display='none'; return; }",
-  "  const N=DATA.images.length, rows=summarizeImages(DATA.images, DATA.target, DATA.tolerance, readAt);",
+  "  const N=DATA.images.length, rows=summarizeImages(DATA.images, DATA.target, DATA.tolerance, readAt, DATA.tieMargin);",
   "  // Averages over different images are not like for like: only a codec that reached the target on all of them can be the best.",
   "  const best=rows[0].n===N?rows[0].id:null;",
   "  const meanBd=id=>{ const a=DATA.rd.aggregate.find(x=>x.id===id); if(!a) return 'n/a'; return id===DATA.rd.baselineId ? 'baseline' : fmtBd(a.meanBdRate)+' ('+a.rated+'/'+a.count+')'; };",
-  "  let h='<table class=readout><tr><th>codec</th><th>avg bpp</th><th>wins</th><th>savings vs mozjpeg</th>'+(DATA.rd?'<th>mean BD-rate vs '+DATA.rd.baselineName+'</th>':'')+'<th>reached target</th></tr>';",
-  "  rows.forEach(r=>{ h+='<tr class='+(r.id===best?'win':'')+'><td><span class=swatch style=background:'+r.color+'></span>'+r.name+'</td><td>'+(r.avgBpp===null?'n/a':r.avgBpp.toFixed(3))+'</td><td>'+r.wins+'/'+N+'</td><td>'+(r.sav===null?'n/a':(r.sav.toFixed(1)+'% ('+r.savN+'/'+N+')'))+'</td>'+(DATA.rd?'<td>'+meanBd(r.id)+'</td>':'')+'<td>'+r.n+'/'+N+'</td></tr>'; });",
+  "  let h='<table class=readout><tr><th>codec</th><th>avg bpp</th><th>wins</th>'+(DATA.rd?'':'<th>ties</th>')+'<th>savings vs mozjpeg</th>'+(DATA.rd?'<th>mean BD-rate vs '+DATA.rd.baselineName+'</th>':'')+'<th>reached target</th></tr>';",
+  "  rows.forEach(r=>{ h+='<tr class='+(r.id===best?'win':'')+'><td><span class=swatch style=background:'+r.color+'></span>'+r.name+'</td><td>'+(r.avgBpp===null?'n/a':r.avgBpp.toFixed(3))+'</td><td>'+r.wins+'/'+N+'</td>'+(DATA.rd?'':'<td>'+r.ties+'/'+N+'</td>')+'<td>'+(r.sav===null?'n/a':(r.sav.toFixed(1)+'% ('+r.savN+'/'+N+')'))+'</td>'+(DATA.rd?'<td>'+meanBd(r.id)+'</td>':'')+'<td>'+r.n+'/'+N+'</td></tr>'; });",
   "  h+='</table>'; $('#aggregate .agg').innerHTML=h;",
   "}",
   "function renderAll(){ renderTabs(); renderTakeaway(); renderFormats(); renderViewer(); const [x0,x1]=xrange(); const q=$('#quality'); q.min=x0; q.max=x1; q.step=0.5; if(selS<x0)selS=x0; if(selS>x1)selS=x1; q.value=selS; renderChart(); renderReadout(); }",
@@ -341,7 +352,7 @@ export function buildHtml(report) {
     `<p class="note">${chartNote}</p>`,
     "</section>",
     "</div>",
-    `<section id="aggregate" class="card"><h2>Across all images</h2><div class="agg"></div><p class="note">Averages, wins and savings count only the images where a codec reaches the target quality (ssimulacra2 ${report.target}): a file that falls short is smaller because it looks worse.</p></section>`,
+    `<section id="aggregate" class="card"><h2>Across all images</h2><div class="agg"></div><p class="note">Averages, wins and savings count only the images where a codec reaches the target quality (ssimulacra2 ${report.target}): a file that falls short is smaller because it looks worse.${rd ? "" : ` A tie is an image where the smallest sizes are within ${TIE_MARGIN * 100}% of each other.`}</p></section>`,
     '<section class="card learn">',
     "<h2>Understanding what you see</h2>",
     "<dl>",

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { run, runTimed, resolveCommand } from "./exec.js";
 import { buildEncodeArgs } from "./codecs.js";
 import { ssimulacra2, dssim } from "./metrics.js";
-import { searchForTarget, searchForBudget, meetsTarget } from "./search.js";
+import { searchForTarget, searchForBudget, meetsTarget, sizeAtTarget, closestSample } from "./search.js";
 import { pngDimensions, writeStrippedPng } from "./image.js";
 
 /**
@@ -163,14 +163,21 @@ function measureOperatingPoint(codec, refNorm, knob, workdir, effort, iterations
  * `reached` is false when the score is off the target in either direction;
  * `meetsTarget` is false only when it falls short, which makes the size not comparable.
  *
+ * `bytesAtTarget` is the size to compare codecs on: the size at exactly the target,
+ * interpolated from the search's encodes. `atTargetEstimated` is false when no encode
+ * landed on the other side of the target, and it is then the size of the closest one. It is null
+ * when the codec falls short. `opts.bracket: false` skips the extra encodes it can need.
+ *
  * @returns {{ id, name, label, knob, ssimulacra2, dssim, bytes, bpp, iterations, reached,
- *   meetsTarget, decodedPng, encodeWallMs, encodeCpuMs, encodePeakBytes, totalEncodeWallMs, totalEncodeCpuMs }}
+ *   meetsTarget, bytesAtTarget, atTargetEstimated, decodedPng, encodeWallMs, encodeCpuMs, encodePeakBytes, totalEncodeWallMs, totalEncodeCpuMs }}
  */
 export function findQualityForTarget(codec, referencePng, target, workdir, opts = {}) {
   const refNorm = normalizedReference(referencePng, workdir, opts);
   const effort = opts.effort ?? null;
   const tolerance = opts.tolerance ?? 0.5;
   const effortLog = encodeEffort();
+
+  const samples = [];
 
   const search = searchForTarget({
     lo: codec.knob.lo,
@@ -179,18 +186,25 @@ export function findQualityForTarget(codec, referencePng, target, workdir, opts 
     tolerance,
     maxIterations: opts.maxIterations ?? 10,
     increasing: codec.knob.increasing,
+    bracket: opts.bracket ?? true,
+    minStep: codec.knob.integer ? 0.5 : 0.005,
     evaluate: (knob) => {
       const m = encodeDecodeMeasure(codec, refNorm, knob, workdir, "", effort);
       effortLog.add(m);
+      samples.push({ score: m.score, bytes: m.bytes });
       return m.score;
     },
   });
 
   const op = measureOperatingPoint(codec, refNorm, search.value, workdir, effort, search.iterations, effortLog, opts);
+  const meets = meetsTarget(op.ssimulacra2, target, tolerance);
+  const estimate = sizeAtTarget(samples, target);
   return {
     ...op,
     reached: Math.abs(op.ssimulacra2 - target) <= tolerance,
-    meetsTarget: meetsTarget(op.ssimulacra2, target, tolerance),
+    meetsTarget: meets,
+    bytesAtTarget: meets ? (estimate ?? closestSample(samples, target).bytes) : null,
+    atTargetEstimated: meets && estimate !== null,
   };
 }
 
@@ -202,7 +216,7 @@ export function findQualityForTarget(codec, referencePng, target, workdir, opts 
  * The search only needs the encoded size, so it encodes without decoding or
  * measuring; the decode and the metrics run once, at the chosen setting.
  *
- * @returns {{ ...findQualityForTarget's fields except reached and meetsTarget, budgetBytes: number,
+ * @returns {{ ...findQualityForTarget's fields up to iterations and from decodedPng, budgetBytes: number,
  *   fits: boolean }} `fits` is false when even the lowest quality is over budget.
  */
 export function findQualityForBudget(codec, referencePng, budgetBytes, workdir, opts = {}) {

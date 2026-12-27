@@ -97,10 +97,10 @@ test("csv has a header row and one row per result, sorted by size", () => {
   const lines = csv.trim().split("\n");
   assert.equal(
     lines[0],
-    "codec,setting,bytes,bpp,ssimulacra2,dssim,iterations,encode_wall_ms,encode_cpu_ms,total_encode_wall_ms,total_encode_cpu_ms,encode_peak_rss_bytes,error",
+    "codec,setting,bytes,bpp,ssimulacra2,dssim,iterations,encode_wall_ms,encode_cpu_ms,total_encode_wall_ms,total_encode_cpu_ms,encode_peak_rss_bytes,bytes_at_target,error",
   );
-  assert.match(lines[1], /^JPEG XL,-d 0\.86,41822,.*,842,1560,4200,7800,104857600,$/);
-  assert.match(lines[2], /^AVIF,-q 87,55966,.*,410,1290,1800,5400,50331648,$/);
+  assert.match(lines[1], /^JPEG XL,-d 0\.86,41822,.*,842,1560,4200,7800,104857600,41822,$/);
+  assert.match(lines[2], /^AVIF,-q 87,55966,.*,410,1290,1800,5400,50331648,55966,$/);
 });
 
 const rdPoint = (target, bpp, ssimulacra2, reached = true) => ({
@@ -165,7 +165,7 @@ test("CSV keeps a row for a failed codec, with empty metrics and the error", () 
   const lines = toCsv([...results, failed]).split("\n");
   assert.match(lines[0], /,error$/);
   assert.match(lines[1], /,$/, "measured rows have an empty error");
-  assert.equal(lines.at(-1), "AVIF SVT-AV1,,,,,,,,,,,,Source Height must be even for YUV_420 colorspace");
+  assert.equal(lines.at(-1), "AVIF SVT-AV1,,,,,,,,,,,,,Source Height must be even for YUV_420 colorspace");
 });
 
 test("RD table marks a failed target, and the CSV carries its error", () => {
@@ -179,4 +179,22 @@ test("RD table marks a failed target, and the CSV carries its error", () => {
   const csv = toRdCsv([withFailure]).split("\n");
   assert.match(csv[0], /,error$/);
   assert.equal(csv.at(-1), "photo.png,AVIF SVT-AV1,90,,,,,,,,boom");
+});
+
+test("comparison table shows and ranks by the size at the target, and names a tie", () => {
+  const at = (r, bytesAtTarget, atTargetEstimated = true) => ({ ...r, bytesAtTarget, atTargetEstimated, meetsTarget: true, reached: true });
+  const [avif, jxl] = results;
+  const table = toComparisonTable([at(jxl, 60000), at(avif, 59500)], meta);
+  assert.match(table, /at target/);
+  assert.ok(table.indexOf("| AVIF") < table.indexOf("| JPEG XL"), "58.1 KiB before 58.6 KiB, whatever the file sizes");
+  assert.match(table, /Tie: AVIF, JPEG XL/);
+  assert.doesNotMatch(toComparisonTable([at(jxl, 40000), at(avif, 59500)], meta), /Tie:/);
+  assert.match(toComparisonTable([at(jxl, 41822, false)], meta), /40\.8 KiB ~/, "a size that could not be estimated is marked");
+});
+
+test("CSV carries the size at the target, empty when the codec falls short", () => {
+  const csv = toCsv([{ ...results[0], bytesAtTarget: 54321, meetsTarget: true }, { ...results[1], bytesAtTarget: null, meetsTarget: false }]).split("\n");
+  assert.match(csv[0], /,bytes_at_target,error$/);
+  assert.match(csv[1], /,,$/);
+  assert.match(csv[2], /,54321,$/);
 });

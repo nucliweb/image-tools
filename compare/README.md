@@ -27,8 +27,8 @@ node compare/bin/compare.js reference.png --target 90 --csv results.csv
 
 Each argument may be a PNG file or a directory of PNGs. With more than one image,
 a per-image table is printed for each, followed by a **batch summary**: average
-bpp, how many images each codec wins (smallest file), and mean size savings versus
-mozjpeg. A codec that cannot land within tolerance of the target for an image (its
+bpp, how many images each codec wins (smallest size at the target) or ties, and mean
+size savings versus mozjpeg. A codec that cannot land within tolerance of the target for an image (its
 range is exhausted) is marked with `*`.
 
 A codec that stays **below** the target is not compared on size: its file is smaller because it looks worse, not because the codec is more efficient. The table lists it after the codecs that reach the target, and it gets no win and no savings on that image. The batch summary averages each codec only over the images where it reaches the target (`reached target`), and savings also need mozjpeg to reach it there, so each figure says how many images it covers, as in `32.7% (1/7)`. Averages over different images are not like for like, so the codecs that reach the target on every image are listed first. A codec that lands above the target still counts, since it gives more quality than asked for.
@@ -164,20 +164,32 @@ sample images).
 
 ## Output
 
-An ASCII table (and optional CSV), sorted by file size so the smallest wins. Codecs below the target come after those that reach it; the CSV is sorted by size alone:
+An ASCII table (and optional CSV), sorted by the [size at the target](#size-at-the-target-and-ties) (`at target`) so the smallest wins. Codecs below the target come after those that reach it; the CSV is sorted by file size alone:
 
 ```
-+---------+-------------+----------+-------+-------------+---------+-------+--------+--------+----------+-----------+-----------+
-| Codec   | Setting     |     Size |   bpp | ssimulacra2 |   dssim | iters | encode |    cpu |   memory | enc total | cpu total |
-+---------+-------------+----------+-------+-------------+---------+-------+--------+--------+----------+-----------+-----------+
-| JPEG XL | -d 0.74     | 51.6 KiB | 1.611 |       89.85 | 0.00027 |     7 |  60 ms | 260 ms | 48.9 MiB |    760 ms |    2.95 s |
-| AVIF    | --min/max 8 | 53.0 KiB | 1.657 |       89.99 | 0.00032 |     3 | 130 ms | 170 ms | 23.0 MiB |    530 ms |    660 ms |
-| jpegli  | -d 0.74     | 62.9 KiB | 1.966 |       89.80 | 0.00025 |     7 |  20 ms |  10 ms |  7.4 MiB |    130 ms |    120 ms |
-| HEIC    | -q 75       | 77.4 KiB | 2.420 |       90.01 | 0.00017 |     2 | 490 ms | 480 ms | 27.0 MiB |    1.37 s |    1.36 s |
-| mozjpeg | -quality 94 | 89.4 KiB | 2.794 |       90.25 | 0.00024 |     4 | 100 ms | 100 ms |  5.6 MiB |    340 ms |    330 ms |
-| WebP    | -q 99       | 85.2 KiB | 2.662 |     89.44 * | 0.00023 |     7 |  50 ms |  40 ms |  6.3 MiB |    540 ms |    490 ms |
-+---------+-------------+----------+-------+-------------+---------+-------+--------+--------+----------+-----------+-----------+
++---------+--------------+----------+-------+-------------+-----------+---------+-------+--------+--------+----------+-----------+-----------+
+| Codec   | Setting      |     Size |   bpp | ssimulacra2 | at target |   dssim | iters | encode |    cpu |   memory | enc total | cpu total |
++---------+--------------+----------+-------+-------------+-----------+---------+-------+--------+--------+----------+-----------+-----------+
+| AVIF    | --min/max 10 | 47.0 KiB | 1.469 |       89.84 |  48.1 KiB | 0.00032 |     5 |  50 ms |  90 ms | 21.5 MiB |    280 ms |    520 ms |
+| JPEG XL | -d 0.74      | 51.6 KiB | 1.611 |       89.85 |  52.3 KiB | 0.00027 |     7 |  30 ms | 150 ms | 41.5 MiB |    250 ms |    1.21 s |
+| jpegli  | -d 0.74      | 62.9 KiB | 1.966 |       89.80 |  64.2 KiB | 0.00025 |     7 |   0 ms |   0 ms |  6.5 MiB |     10 ms |      0 ms |
+| HEIC    | -q 75        | 77.5 KiB | 2.422 |       90.03 |  77.1 KiB | 0.00016 |     2 | 110 ms | 250 ms | 65.5 MiB |    300 ms |    650 ms |
+| mozjpeg | -quality 94  | 89.4 KiB | 2.794 |       90.25 |  87.0 KiB | 0.00024 |     4 |  30 ms |  30 ms |  5.9 MiB |    100 ms |    100 ms |
+| WebP    | -q 99        | 85.2 KiB | 2.662 |     89.44 * |         — | 0.00023 |     7 |  20 ms |  20 ms |  4.5 MiB |    200 ms |    190 ms |
++---------+--------------+----------+-------+-------------+-----------+---------+-------+--------+--------+----------+-----------+-----------+
 ```
+
+### Size at the target and ties
+
+The search stops within `--tolerance` of the target (0.5 points by default), so two files being compared can be up to a point apart in ssimulacra2. That is not negligible: on the church photograph, one point is worth 7–10% of the bytes in JPEG XL. `Size` is the real file, and `at target` is the size the codec needs for exactly the target score, interpolated (linearly in ln(bytes)) between the closest encode below it and the closest above it. The order, wins, ties, average bpp and savings all use it, as does the HTML report.
+
+When the search stops with every encode on one side of the target, it runs up to a few more until one lands on the other side, because extrapolating is unreliable. They never change the chosen setting or `iters`, but they count in `enc total` and `cpu total`. Where the codec has no such setting, `at target` is the size of its closest encode, marked `~`.
+
+Checked against a much finer search (tolerance 0.03) on six demo images at targets 75 and 90, interpolating is off by 0.1–0.3% in the median and by up to 1.3% in nine cases out of ten, with a worst case of 3.4%. The file's own size is off by 0.9–1.9% in the median and by up to 6.9%. So sizes within **2%** of each other at the target count as a **tie**: the run cannot tell which codec is ahead. On the church photograph JPEG XL's file is 7.7% larger than AVIF's, but the finer search puts them 0.7% apart.
+
+The CSV adds `bytes_at_target`, empty for a codec below the target. [Rate-distortion mode](#rate-distortion-mode) does not need the estimate: BD-rate already compares the curves at equal quality.
+
+### Columns
 
 `iters` is the number of binary-search steps taken to reach the equal-quality
 setting, each at a different quality; it is **not** a count of timing repetitions.
@@ -190,14 +202,14 @@ The timing columns cover a single encode at the found setting (see `--time-runs`
 available they show `n/a`. The CSV adds `encode_wall_ms` and `encode_cpu_ms`.
 
 `enc total` and `cpu total` are the **total encode effort**: the encoder's wall and
-CPU time summed over every encode the search ran, plus the final one, i.e. what it
+CPU time summed over every encode the search ran (bracketing included), plus the final one, i.e. what it
 cost the tool to land this codec on the target. This is **not** a fair speed ranking:
 it scales with `iters`, which depends on `--tolerance`, `--max-iterations`, and where
 the target falls in the codec's range. For codec speed compare `encode`/`cpu`; for
 how much work the run spent, compare the totals. The CSV adds `total_encode_wall_ms`
 and `total_encode_cpu_ms`.
 
-`memory` is the encoder's peak resident memory during that single encode, as `/usr/bin/time` reports it (`-f %M` with GNU time, `-l` with BSD time on macOS), so the 512×512 photograph above (`cid22-friends.png` in the Docker image, `--time-runs 3`) needs 6–49 MiB depending on the encoder. Memory grows with the image and with effort, and matters where many images are encoded in parallel, as on a build server. With `--time-runs`, it is the largest of the runs. The CSV adds `encode_peak_rss_bytes`, in bytes; it shows `n/a` (empty in the CSV) where `/usr/bin/time` is not available.
+`memory` is the encoder's peak resident memory during that single encode, as `/usr/bin/time` reports it (`-f %M` with GNU time, `-l` with BSD time on macOS), so the 512×512 photograph above (`cid22-friends.png`, native tools on an Apple Silicon Mac, `--time-runs 3`) needs 4–66 MiB depending on the encoder. Memory grows with the image and with effort, and matters where many images are encoded in parallel, as on a build server. With `--time-runs`, it is the largest of the runs. The CSV adds `encode_peak_rss_bytes`, in bytes; it shows `n/a` (empty in the CSV) where `/usr/bin/time` is not available.
 
 Timing is a **single encode** at the target by default, which is noisy. Pass
 `--time-runs <n>` to encode n times and report the **median** of the wall and CPU

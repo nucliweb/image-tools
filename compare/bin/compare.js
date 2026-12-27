@@ -226,6 +226,7 @@ function main() {
           bpp: op.bpp,
           bytes: op.bytes,
           dssim: op.dssim,
+          bytesAtTarget: op.bytesAtTarget,
           label: op.label,
           dataUri: embed(op.decodedPng, dims),
           encodeWallMs: op.encodeWallMs,
@@ -372,7 +373,7 @@ function runRd(images, ids, targets, workdir, searchOpts, { baselineId, baseline
       process.stderr.write(`  → ${codec.name} @ ${targets.join(", ")} …\n`);
       const points = targets.map((target) => {
         try {
-          const op = findQualityForTarget(codec, image, target, workdir, { ...searchOpts, referenceNorm: refNorm });
+          const op = findQualityForTarget(codec, image, target, workdir, { ...searchOpts, bracket: false, referenceNorm: refNorm });
           if (html && target === previewTarget) previews.set(id, { ...op, dataUri: embed(op.decodedPng, dims) });
           return { target, ...op };
         } catch (err) {
