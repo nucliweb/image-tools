@@ -31,7 +31,9 @@ bpp, how many images each codec wins (smallest file), and mean size savings vers
 mozjpeg. A codec that cannot land within tolerance of the target for an image (its
 range is exhausted) is marked with `*`.
 
-A codec that fails on an image (its encoder rejects the input or crashes) does not stop the run: its row reads `failed`, a `†` note below the table gives the encoder's error, the CSV keeps the row with empty metrics and the message in its `error` column, and the batch summary, BD-rate and HTML report leave it out (the report's summary shows on how many images each codec was measured, and only one measured on all of them is marked best).
+A codec that stays **below** the target is not compared on size: its file is smaller because it looks worse, not because the codec is more efficient. The table lists it after the codecs that reach the target, and it gets no win and no savings on that image. The batch summary averages each codec only over the images where it reaches the target (`reached target`), and savings also need mozjpeg to reach it there, so each figure says how many images it covers, as in `32.7% (1/7)`. Averages over different images are not like for like, so the codecs that reach the target on every image are listed first. A codec that lands above the target still counts, since it gives more quality than asked for.
+
+A codec that fails on an image (its encoder rejects the input or crashes) does not stop the run: its row reads `failed`, a `†` note below the table gives the encoder's error, the CSV keeps the row with empty metrics and the message in its `error` column, and the batch summary, BD-rate and HTML report leave it out (the report's summary shows on how many images each codec reaches the target, and only one that does on all of them is marked best).
 
 Options:
 
@@ -132,7 +134,7 @@ equal-quality results as the table and the CSV:
 - a **difference view** with an amplify slider, an in-browser map of where the selected codec departs from the original,
 - a **plain-language takeaway** and, for a batch, an **across-all-images** summary,
 - a **rate–distortion chart** (bpp vs ssimulacra2) with one curve per codec: a fixed-knob sweep, or the equal-quality curves and BD-rates of [rate-distortion mode](#rate-distortion-mode) with `--rd`,
-- a **quality slider** that reads each codec's size at any quality level.
+- a **quality slider** that reads each codec's size at any quality level, or its best measured quality when that falls short.
 
 ```bash
 compare-codecs demos/images --target 90 --html report.html
@@ -162,7 +164,7 @@ sample images).
 
 ## Output
 
-An ASCII table (and optional CSV), sorted by file size so the smallest wins:
+An ASCII table (and optional CSV), sorted by file size so the smallest wins. Codecs below the target come after those that reach it; the CSV is sorted by size alone:
 
 ```
 +---------+-------------+----------+-------+-------------+---------+-------+--------+--------+----------+-----------+-----------+
@@ -172,8 +174,8 @@ An ASCII table (and optional CSV), sorted by file size so the smallest wins:
 | AVIF    | --min/max 8 | 53.0 KiB | 1.657 |       89.99 | 0.00032 |     3 | 130 ms | 170 ms | 23.0 MiB |    530 ms |    660 ms |
 | jpegli  | -d 0.74     | 62.9 KiB | 1.966 |       89.80 | 0.00025 |     7 |  20 ms |  10 ms |  7.4 MiB |    130 ms |    120 ms |
 | HEIC    | -q 75       | 77.4 KiB | 2.420 |       90.01 | 0.00017 |     2 | 490 ms | 480 ms | 27.0 MiB |    1.37 s |    1.36 s |
-| WebP    | -q 99       | 85.2 KiB | 2.662 |     89.44 * | 0.00023 |     7 |  50 ms |  40 ms |  6.3 MiB |    540 ms |    490 ms |
 | mozjpeg | -quality 94 | 89.4 KiB | 2.794 |       90.25 | 0.00024 |     4 | 100 ms | 100 ms |  5.6 MiB |    340 ms |    330 ms |
+| WebP    | -q 99       | 85.2 KiB | 2.662 |     89.44 * | 0.00023 |     7 |  50 ms |  40 ms |  6.3 MiB |    540 ms |    490 ms |
 +---------+-------------+----------+-------+-------------+---------+-------+--------+--------+----------+-----------+-----------+
 ```
 

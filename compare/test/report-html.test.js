@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { Script } from "node:vm";
 import { nearestPoint } from "../src/sweep.js";
-import { buildHtml } from "../src/report-html.js";
+import { buildHtml, readAt, summarizeImages, toClientData } from "../src/report-html.js";
 
 test("nearestPoint returns the point closest to the target score", () => {
   const points = [{ ssimulacra2: 70 }, { ssimulacra2: 85 }, { ssimulacra2: 93 }];
@@ -12,6 +13,7 @@ test("nearestPoint returns the point closest to the target score", () => {
 
 const report = {
   target: 90,
+  tolerance: 0.5,
   images: [
     {
       name: "a.png",
@@ -107,4 +109,68 @@ test("the report labels sizes and memory in KiB and MiB, the units it divides by
   assert.match(html, /\(b\/1024\)\.toFixed\(1\) \+ ' KiB'/);
   assert.match(html, /\(b\/1048576\)\.toFixed\(1\)\+' MiB'/);
   assert.doesNotMatch(html, /' KB'|' MB'/, "no decimal unit on a binary figure");
+});
+
+// One codec of the report: two sweep points and the equal-quality encode.
+const codec = (id, points, [s, bytes]) => ({
+  id,
+  name: id,
+  points: points.map(([ssimulacra2, b]) => ({ ssimulacra2, bytes: b, bpp: b / 100, label: "" })),
+  preview: { ssimulacra2: s, bytes, bpp: bytes / 100, dssim: 0, label: "", dataUri: "" },
+});
+const image = (name, codecs) => ({ name, width: 1, height: 1, originalDataUri: "", codecs });
+const batch = {
+  target: 90,
+  tolerance: 0.5,
+  images: [
+    image("red", [
+      codec("webp", [[60, 30], [72, 45]], [73, 50]),
+      codec("jxl", [[70, 60], [95, 150]], [90.1, 100]),
+      codec("mozjpeg", [[70, 120], [95, 300]], [90, 200]),
+    ]),
+    image("gray", [
+      codec("webp", [[70, 30], [88, 55]], [89.8, 60]),
+      codec("jxl", [[70, 40], [95, 120]], [90, 80]),
+      codec("mozjpeg", [[70, 60], [95, 200]], [90, 120]),
+    ]),
+  ],
+};
+
+test("the page reads the equal-quality encode at the target, as the table does", () => {
+  const data = toClientData(batch);
+  const webp = data.images[1].codecs[0];
+  assert.equal(readAt(webp, 90, 0.5).bytes, 60, "not the closest sweep point");
+  assert.equal(readAt(webp, 90, 0.5).reached, true);
+});
+
+test("a codec does not reach a quality above its curve", () => {
+  const webp = toClientData(batch).images[0].codecs[0];
+  assert.equal(readAt(webp, 90, 0.5).reached, false);
+  assert.equal(readAt(webp, 70, 0.5).reached, true);
+  assert.equal(readAt(webp, 85, 0.5).reached, false);
+});
+
+test("the report's summary gives no win or savings below the target", () => {
+  const data = toClientData(batch);
+  const rows = summarizeImages(data.images, data.target, data.tolerance, readAt);
+  const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
+  assert.equal(byId.webp.wins, 1);
+  assert.equal(byId.jxl.wins, 1);
+  assert.equal(byId.webp.n, 1);
+  assert.equal(byId.webp.sav, 50);
+  assert.equal(byId.webp.savN, 1);
+  assert.equal(rows[0].id, "jxl", "a codec averaged over every image ranks first");
+});
+
+test("the summary lists a codec that never reaches the target without averages", () => {
+  const data = toClientData({ ...batch, images: [batch.images[0]] });
+  const webp = summarizeImages(data.images, 90, 0.5, readAt).find((r) => r.id === "webp");
+  assert.equal(webp.n, 0);
+  assert.equal(webp.avgBpp, null);
+  assert.equal(webp.sav, null);
+});
+
+test("the page script is valid JavaScript", () => {
+  const source = buildHtml(batch).match(/<script>(.*?)<\/script>/s)[1];
+  assert.doesNotThrow(() => new Script(source));
 });

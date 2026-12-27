@@ -8,6 +8,16 @@ const measuredFirst = (results) => [
   ...results.filter((r) => r.failed),
 ];
 
+/**
+ * Comparison order: the codecs at the target quality smallest first, then those that
+ * fell short (their size is not comparable), then the ones that failed.
+ */
+const comparableFirst = (results) => {
+  const rows = measuredFirst(results);
+  const short = (r) => !r.failed && r.meetsTarget === false;
+  return [...rows.filter((r) => !r.failed && !short(r)), ...rows.filter(short), ...rows.filter((r) => r.failed)];
+};
+
 /** Footnote lines naming each failed codec and why it failed. */
 const failureNotes = (failures) =>
   failures.length ? ["", ...failures.map((f) => `† ${f.name} failed${f.at ?? ""}: ${f.error}`)] : [];
@@ -66,9 +76,12 @@ function asciiTable(columns, rows) {
   ].join("\n");
 }
 
-/** Render results as an ASCII comparison table, smallest file first. */
+/**
+ * Render results as an ASCII comparison table: the codecs that reach the target
+ * smallest first, then those that fall short of it.
+ */
 export function toComparisonTable(results, meta) {
-  const rows = measuredFirst(results);
+  const rows = comparableFirst(results);
   const columns = [
     { header: "Codec", align: "left" },
     { header: "Setting", align: "left" },
@@ -112,6 +125,9 @@ export function toComparisonTable(results, meta) {
   const footnote = rows.some((r) => r.reached === false)
     ? ["", "* target not reachable for this image (codec range exhausted); closest setting shown."]
     : [];
+  if (rows.some((r) => !r.failed && r.meetsTarget === false)) {
+    footnote.push("  Codecs below the target are listed after the rest: their files are smaller at a lower quality.");
+  }
   const failures = failureNotes(rows.filter((r) => r.failed));
   return [...heading, asciiTable(columns, body), ...footnote, ...failures].join("\n");
 }
@@ -130,10 +146,14 @@ export function toAggregateTable(rows, meta) {
     r.name,
     r.avgBpp === null ? "n/a" : r.avgBpp.toFixed(3),
     String(r.wins),
-    r.savingsPct === null ? "n/a" : `${r.savingsPct.toFixed(1)}%`,
+    r.savingsPct === null ? "n/a" : `${r.savingsPct.toFixed(1)}% (${r.savingsCount}/${r.count})`,
     `${r.reached}/${r.count}`,
   ]);
-  const heading = [`Batch summary — ${meta.imageCount} images, target ssimulacra2 ${meta.target}`, ""];
+  const heading = [
+    `Batch summary — ${meta.imageCount} images, target ssimulacra2 ${meta.target}`,
+    "Averages, wins and savings count only the images where a codec reaches the target.",
+    "",
+  ];
   return [...heading, asciiTable(columns, body)].join("\n");
 }
 

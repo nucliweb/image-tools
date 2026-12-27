@@ -51,6 +51,15 @@ export function searchForTarget({
 }
 
 /**
+ * Whether a score is good enough to compare sizes at the target: within tolerance
+ * below it, or anywhere above it. A file that falls short is smaller because it
+ * looks worse, so its size says nothing about the codec at the target quality.
+ */
+export function meetsTarget(score, target, tolerance) {
+  return score >= target - tolerance;
+}
+
+/**
  * Binary-search a quality knob for the largest encoded size that fits a byte
  * budget. The size is assumed monotonic in the knob in the same direction as the
  * score (`increasing` as for searchForTarget), since a higher quality costs bytes.

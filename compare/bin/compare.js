@@ -31,7 +31,8 @@ Encodes each reference (PNG files and/or directories of PNGs) with every codec,
 searching its quality knob until the decoded image reaches an equal perceptual
 target (ssimulacra2), then reports size vs quality so codecs are compared
 apples-to-apples. With more than one image it also prints a batch summary
-(average bpp, wins, and savings vs mozjpeg).
+(average bpp, wins, and savings vs mozjpeg), counting for each codec only the
+images where it reaches the target.
 
 Options:
   -t, --target <n>          Target ssimulacra2 score (default: 90)
@@ -191,7 +192,7 @@ function main() {
     // One equal-quality search per image and codec feeds every output: the table,
     // the CSV and the HTML report. The report adds a rate-distortion sweep per codec.
     const perImage = [];
-    const report = { target, images: [] };
+    const report = { target, tolerance, images: [] };
     images.forEach((image, idx) => {
       const prepared = prepareReference(image, idx, workdir);
       if (!prepared) return;
@@ -428,7 +429,7 @@ function runRd(images, ids, targets, workdir, searchOpts, { baselineId, baseline
 
   if (html) {
     const rd = { targets, baselineId, baselineName, aggregate: aggregateRows };
-    writeFileSync(html, buildHtml({ target: previewTarget, rd, images: reportImages }));
+    writeFileSync(html, buildHtml({ target: previewTarget, tolerance: searchOpts.tolerance, rd, images: reportImages }));
     process.stderr.write(`Wrote ${html}\n`);
   }
 }
