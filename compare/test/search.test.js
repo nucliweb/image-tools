@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { searchForTarget, searchForBudget } from "../src/search.js";
+import { searchForTarget, searchForBudget, meetsTarget } from "../src/search.js";
 
 test("converges to the target on an increasing function", () => {
   // evaluate(x) = x, so the target score equals the value we search for.
@@ -134,4 +134,10 @@ test("budget search stops early once within the tolerance under the budget", () 
     },
   });
   assert.equal(calls, 1);
+});
+
+test("meetsTarget accepts a score within tolerance below the target, and any above it", () => {
+  assert.equal(meetsTarget(89.5, 90, 0.5), true);
+  assert.equal(meetsTarget(89.4, 90, 0.5), false);
+  assert.equal(meetsTarget(97, 90, 0.5), true, "more quality than asked for still meets it");
 });

@@ -33,23 +33,31 @@ const mean = (nums) => nums.reduce((sum, n) => sum + n, 0) / nums.length;
 /**
  * Aggregate per-image comparison results into a per-codec summary: average bpp,
  * win count (smallest file for an image), mean savings vs a baseline codec, and
- * how many images reached the target. Sorted by average bpp (best first).
+ * how many images reached the target.
+ *
+ * Only results that meet the target count towards the averages, wins and savings: a
+ * file that falls short is smaller because it looks worse. Savings also need the
+ * baseline to meet the target on that image. Averages of codecs that reached
+ * different images are not like for like, so the codecs that reached the target on
+ * every image come first, by average bpp, and the rest follow, also by average bpp.
  *
  * @param {Array<{ image: string, results: Array<object> }>} perImage
  * @param {{ baselineId?: string }} [opts]
+ * @returns {Array<{ id, name, avgBpp, savingsPct, savingsCount, wins, reached, count }>}
+ *   `reached` is the number of images avgBpp covers, `savingsCount` those savingsPct covers.
  */
 export function aggregate(perImage, { baselineId } = {}) {
   const byId = new Map();
   const winsById = new Map();
 
   for (const { results } of perImage) {
-    // A codec that failed on an image counts as an attempt, but has no size to
-    // average, win with or compare.
-    const measured = results.filter((r) => !r.failed);
-    const winner = measured.reduce((best, r) => (!best || r.bytes < best.bytes ? r : best), null);
+    // A codec that failed or fell short on an image counts as an attempt, but has no
+    // size at the target to average, win with or compare.
+    const comparable = results.filter((r) => !r.failed && r.meetsTarget);
+    const winner = comparable.reduce((best, r) => (!best || r.bytes < best.bytes ? r : best), null);
     if (winner) winsById.set(winner.id, (winsById.get(winner.id) || 0) + 1);
 
-    const baseline = baselineId ? measured.find((r) => r.id === baselineId) : null;
+    const baseline = baselineId ? comparable.find((r) => r.id === baselineId) : null;
 
     for (const r of results) {
       let entry = byId.get(r.id);
@@ -58,9 +66,9 @@ export function aggregate(perImage, { baselineId } = {}) {
         byId.set(r.id, entry);
       }
       entry.count += 1;
-      if (r.failed) continue;
+      if (r.failed || !r.meetsTarget) continue;
       entry.bpps.push(r.bpp);
-      if (r.reached) entry.reached += 1;
+      entry.reached += 1;
       if (baseline && baseline.bytes > 0) {
         entry.savings.push((1 - r.bytes / baseline.bytes) * 100);
       }
@@ -73,11 +81,15 @@ export function aggregate(perImage, { baselineId } = {}) {
       name: e.name,
       avgBpp: e.bpps.length ? mean(e.bpps) : null,
       savingsPct: e.savings.length ? mean(e.savings) : null,
+      savingsCount: e.savings.length,
       wins: winsById.get(e.id) || 0,
       reached: e.reached,
       count: e.count,
     }))
-    .sort((a, b) => (a.avgBpp ?? Infinity) - (b.avgBpp ?? Infinity));
+    .sort(
+      (a, b) =>
+        Number(b.reached === b.count) - Number(a.reached === a.count) || (a.avgBpp ?? Infinity) - (b.avgBpp ?? Infinity),
+    );
 }
 
 /**

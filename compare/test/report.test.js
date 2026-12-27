@@ -30,13 +30,29 @@ test("comparison table uses ASCII borders, not markdown pipes", () => {
 
 test("aggregate table uses ASCII borders and names the baseline", () => {
   const rows = [
-    { id: "jxl", name: "JPEG XL", avgBpp: 1.2, savingsPct: 12.3, wins: 2, reached: 3, count: 3 },
-    { id: "avif", name: "AVIF", avgBpp: 1.5, savingsPct: null, wins: 1, reached: 2, count: 3 },
+    { id: "jxl", name: "JPEG XL", avgBpp: 1.2, savingsPct: 12.3, savingsCount: 2, wins: 2, reached: 3, count: 3 },
+    { id: "avif", name: "AVIF", avgBpp: 1.5, savingsPct: null, savingsCount: 0, wins: 1, reached: 2, count: 3 },
   ];
   const table = toAggregateTable(rows, { imageCount: 3, target: 90, baselineName: "mozjpeg" });
   assert.match(table, /\+-+\+/, "expected an ASCII +---+ border row");
   assert.match(table, /Batch summary/);
   assert.match(table, /savings vs mozjpeg/);
+  assert.match(table, /12\.3% \(2\/3\)/, "savings say how many images they cover");
+});
+
+test("comparison table lists a codec short of the target after those that reach it, however small", () => {
+  const short = { ...results[0], name: "WebP", bytes: 100, ssimulacra2: 73, reached: false, meetsTarget: false };
+  const table = toComparisonTable([short, ...results], meta);
+  assert.ok(table.indexOf("| WebP") > table.indexOf("| AVIF"), "after the codecs at the target");
+  assert.match(table, /73\.00 \*/);
+  assert.match(table, /listed after/, "the footnote explains the order");
+});
+
+test("comparison table ranks a codec above the target by size", () => {
+  const over = { ...results[0], name: "HEIC", bytes: 100, ssimulacra2: 90.67, reached: false, meetsTarget: true };
+  const table = toComparisonTable([...results, over], meta);
+  assert.ok(table.indexOf("| HEIC") < table.indexOf("| JPEG XL"));
+  assert.doesNotMatch(table, /listed after/);
 });
 
 test("comparison table shows encode wall time and cpu time", () => {

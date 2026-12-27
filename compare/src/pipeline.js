@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { run, runTimed, resolveCommand } from "./exec.js";
 import { buildEncodeArgs } from "./codecs.js";
 import { ssimulacra2, dssim } from "./metrics.js";
-import { searchForTarget, searchForBudget } from "./search.js";
+import { searchForTarget, searchForBudget, meetsTarget } from "./search.js";
 import { pngDimensions, writeStrippedPng } from "./image.js";
 
 /**
@@ -160,8 +160,11 @@ function measureOperatingPoint(codec, refNorm, knob, workdir, effort, iterations
  * Search a codec's quality knob until the decoded image reaches the target
  * ssimulacra2 score, then report size and metrics at that operating point.
  *
+ * `reached` is false when the score is off the target in either direction;
+ * `meetsTarget` is false only when it falls short, which makes the size not comparable.
+ *
  * @returns {{ id, name, label, knob, ssimulacra2, dssim, bytes, bpp, iterations, reached,
- *   decodedPng, encodeWallMs, encodeCpuMs, encodePeakBytes, totalEncodeWallMs, totalEncodeCpuMs }}
+ *   meetsTarget, decodedPng, encodeWallMs, encodeCpuMs, encodePeakBytes, totalEncodeWallMs, totalEncodeCpuMs }}
  */
 export function findQualityForTarget(codec, referencePng, target, workdir, opts = {}) {
   const refNorm = normalizedReference(referencePng, workdir, opts);
@@ -184,7 +187,11 @@ export function findQualityForTarget(codec, referencePng, target, workdir, opts 
   });
 
   const op = measureOperatingPoint(codec, refNorm, search.value, workdir, effort, search.iterations, effortLog, opts);
-  return { ...op, reached: Math.abs(op.ssimulacra2 - target) <= tolerance };
+  return {
+    ...op,
+    reached: Math.abs(op.ssimulacra2 - target) <= tolerance,
+    meetsTarget: meetsTarget(op.ssimulacra2, target, tolerance),
+  };
 }
 
 /**
@@ -195,7 +202,7 @@ export function findQualityForTarget(codec, referencePng, target, workdir, opts 
  * The search only needs the encoded size, so it encodes without decoding or
  * measuring; the decode and the metrics run once, at the chosen setting.
  *
- * @returns {{ ...findQualityForTarget's fields except reached, budgetBytes: number,
+ * @returns {{ ...findQualityForTarget's fields except reached and meetsTarget, budgetBytes: number,
  *   fits: boolean }} `fits` is false when even the lowest quality is over budget.
  */
 export function findQualityForBudget(codec, referencePng, budgetBytes, workdir, opts = {}) {
