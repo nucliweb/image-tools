@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { run, runTimed, resolveCommand } from "./exec.js";
 import { buildEncodeArgs } from "./codecs.js";
 import { ssimulacra2, dssim } from "./metrics.js";
-import { searchForTarget, searchForBudget, meetsTarget, sizeAtTarget, closestSample } from "./search.js";
+import { searchForTarget, searchForBudget, judgeTarget } from "./search.js";
 import { pngDimensions, writeStrippedPng } from "./image.js";
 
 /**
@@ -160,16 +160,12 @@ function measureOperatingPoint(codec, refNorm, knob, workdir, effort, iterations
  * Search a codec's quality knob until the decoded image reaches the target
  * ssimulacra2 score, then report size and metrics at that operating point.
  *
- * `reached` is false when the score is off the target in either direction;
- * `meetsTarget` is false only when it falls short, which makes the size not comparable.
- *
- * `bytesAtTarget` is the size to compare codecs on: the size at exactly the target,
- * interpolated from the search's encodes. `atTargetEstimated` is false when no encode
- * landed on the other side of the target, and it is then the size of the closest one. It is null
- * when the codec falls short. `opts.bracket: false` skips the extra encodes it can need.
+ * How the result stands against the target (`reached`, `steppedOver`, `meetsTarget`) and
+ * the size to compare codecs on (`bytesAtTarget`) are described in judgeTarget.
+ * `opts.bracket: false` skips the extra encodes the estimate can need.
  *
  * @returns {{ id, name, label, knob, ssimulacra2, dssim, bytes, bpp, iterations, reached,
- *   meetsTarget, bytesAtTarget, atTargetEstimated, decodedPng, encodeWallMs, encodeCpuMs, encodePeakBytes, totalEncodeWallMs, totalEncodeCpuMs }}
+ *   steppedOver, meetsTarget, bytesAtTarget, atTargetEstimated, decodedPng, encodeWallMs, encodeCpuMs, encodePeakBytes, totalEncodeWallMs, totalEncodeCpuMs }}
  */
 export function findQualityForTarget(codec, referencePng, target, workdir, opts = {}) {
   const refNorm = normalizedReference(referencePng, workdir, opts);
@@ -197,15 +193,7 @@ export function findQualityForTarget(codec, referencePng, target, workdir, opts 
   });
 
   const op = measureOperatingPoint(codec, refNorm, search.value, workdir, effort, search.iterations, effortLog, opts);
-  const meets = meetsTarget(op.ssimulacra2, target, tolerance);
-  const estimate = sizeAtTarget(samples, target);
-  return {
-    ...op,
-    reached: Math.abs(op.ssimulacra2 - target) <= tolerance,
-    meetsTarget: meets,
-    bytesAtTarget: meets ? (estimate ?? closestSample(samples, target).bytes) : null,
-    atTargetEstimated: meets && estimate !== null,
-  };
+  return { ...op, ...judgeTarget(op.ssimulacra2, samples, target, tolerance) };
 }
 
 /**

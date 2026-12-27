@@ -32,7 +32,7 @@ export function readAt(codec, s, tolerance) {
   const exact = pts.find((p) => p.t === s);
   if (exact) {
     const bytes = exact.atBytes ?? exact.bytes;
-    return { bytes, bpp: (exact.bpp * bytes) / exact.bytes, reached: exact.s >= s - tolerance };
+    return { bytes, bpp: (exact.bpp * bytes) / exact.bytes, reached: exact.meets ?? exact.s >= s - tolerance };
   }
   const reached = last.s >= s - tolerance;
   if (s <= pts[0].s) return { bytes: pts[0].bytes, bpp: pts[0].bpp, reached };
@@ -89,7 +89,7 @@ export function toClientData(report) {
       }
     : null;
   const curve = (c) =>
-    rd ? c.points : [...c.points, { ...c.preview, target: report.target, atBytes: c.preview.bytesAtTarget ?? undefined }].sort((a, b) => a.ssimulacra2 - b.ssimulacra2);
+    rd ? c.points : [...c.points, { ...c.preview, target: report.target, atBytes: c.preview.bytesAtTarget ?? undefined, meets: c.preview.meetsTarget }].sort((a, b) => a.ssimulacra2 - b.ssimulacra2);
   return {
     target: report.target,
     tolerance: report.tolerance,
@@ -113,6 +113,7 @@ export function toClientData(report) {
           label: p.label,
           ...(p.target === undefined ? {} : { t: p.target }),
           ...(p.atBytes === undefined ? {} : { atBytes: p.atBytes }),
+          ...(p.meets === undefined ? {} : { meets: p.meets }),
         })),
         preview: {
           s: Number(c.preview.ssimulacra2.toFixed(2)),

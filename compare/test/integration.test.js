@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { CODECS } from "../src/codecs.js";
-import { findQualityForTarget, findQualityForBudget } from "../src/pipeline.js";
+import { encodeDecodeMeasure, findQualityForTarget, findQualityForBudget } from "../src/pipeline.js";
 import { sweepCodec } from "../src/sweep.js";
 import { writeStrippedPng, pngDimensions } from "../src/image.js";
 import { resolveCommand } from "../src/exec.js";
@@ -92,6 +92,18 @@ test("finds a JPEG XL operating point at a real perceptual target", { skip: jxlR
     assert.ok(Number.isFinite(r.ssimulacra2) && Number.isFinite(r.dssim));
     // Either it landed near the target, or the codec's range was exhausted (clamped).
     assert.ok(r.reached ? Math.abs(r.ssimulacra2 - 88) <= 1.5 : true);
+  });
+});
+
+test("JPEG XL reaches a quality close to its best", { skip: jxlReady ? false : "codecs not on PATH" }, () => {
+  withWorkdir((dir) => {
+    const ref = join(dir, "ref.png");
+    makeTestPng(ref, 128, 96);
+    const at = (knob) => encodeDecodeMeasure(CODECS.jxl, ref, knob, dir).score;
+    const target = (at(0.1) + at(0.4)) / 2; // needs a distance below 0.4
+    const r = findQualityForTarget(CODECS.jxl, ref, target, dir);
+    assert.equal(r.meetsTarget, true, `${r.ssimulacra2} at ${r.label} for ${target}`);
+    assert.ok(r.knob < 0.4, r.label);
   });
 });
 

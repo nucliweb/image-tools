@@ -96,6 +96,31 @@ export function sizeAtTarget(samples, target) {
 }
 
 /**
+ * How a search's chosen encode stands against the target, given every encode it ran.
+ *
+ * - `reached`: its score is within tolerance of the target.
+ * - `steppedOver`: it is not, but the codec has a setting on each side of the target:
+ *   its knob moves in steps too coarse to land closer.
+ * - `meetsTarget`: the codec can give the target quality, so its size is comparable.
+ *   False only when every setting tried falls short.
+ * - `bytesAtTarget`: the size to compare on, interpolated at exactly the target, or the
+ *   closest encode's (`atTargetEstimated: false`) without an encode on each side. Null
+ *   when the codec falls short.
+ */
+export function judgeTarget(score, samples, target, tolerance) {
+  const estimate = sizeAtTarget(samples, target);
+  const reached = Math.abs(score - target) <= tolerance;
+  const meets = estimate !== null || meetsTarget(score, target, tolerance);
+  return {
+    reached,
+    steppedOver: !reached && estimate !== null,
+    meetsTarget: meets,
+    bytesAtTarget: meets ? (estimate ?? closestSample(samples, target).bytes) : null,
+    atTargetEstimated: estimate !== null,
+  };
+}
+
+/**
  * Sizes at the target closer than this fraction are a tie. The estimate's own error is
  * about 1% (see "Size at the target and ties" in the README), so a smaller difference
  * does not say which codec is ahead.
